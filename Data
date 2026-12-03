@@ -1,0 +1,180 @@
+using lab_9_MVC.Models;
+using Microsoft.Data.SqlClient;
+using System.Data;
+
+namespace lab_9_MVC.Data
+{
+    public class AppointmentRepository
+    {
+        private readonly string _connectionString;
+
+        public AppointmentRepository(IConfiguration configuration)
+        {
+            _connectionString =
+                configuration.GetConnectionString("DefaultConnection")
+                ?? throw new InvalidOperationException(
+                    "Database connection string is missing.");
+        }
+
+        public async Task<List<Appointment>> GetAllAsync()
+        {
+            var appointments = new List<Appointment>();
+
+            const string sql = """
+                SELECT Id, PatientName, DoctorName, Specialization,
+                       AppointmentDate, TimeSlot, ConsultationFee, Status
+                FROM dbo.appointments
+                ORDER BY Id DESC;
+                """;
+
+            await using var connection =
+                new SqlConnection(_connectionString);
+
+            await using var command = new SqlCommand(sql, connection);
+
+            await connection.OpenAsync();
+
+            await using var reader = await command.ExecuteReaderAsync();
+
+            while (await reader.ReadAsync())
+            {
+                appointments.Add(MapAppointment(reader));
+            }
+
+            return appointments;
+        }
+
+        public async Task<Appointment?> GetByIdAsync(int id)
+        {
+            const string sql = """
+                SELECT Id, PatientName, DoctorName, Specialization,
+                       AppointmentDate, TimeSlot, ConsultationFee, Status
+                FROM dbo.appointments
+                WHERE Id = @Id;
+                """;
+
+            await using var connection =
+                new SqlConnection(_connectionString);
+
+            await using var command = new SqlCommand(sql, connection);
+            command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+
+            await connection.OpenAsync();
+
+            await using var reader = await command.ExecuteReaderAsync();
+
+            if (await reader.ReadAsync())
+            {
+                return MapAppointment(reader);
+            }
+
+            return null;
+        }
+
+        public async Task CreateAsync(Appointment appointment)
+        {
+            const string sql = """
+                INSERT INTO dbo.appointments
+                    (PatientName, DoctorName, Specialization,
+                     AppointmentDate, TimeSlot, ConsultationFee, Status)
+                VALUES
+                    (@PatientName, @DoctorName, @Specialization,
+                     @AppointmentDate, @TimeSlot, @ConsultationFee, @Status);
+                """;
+
+            await using var connection =
+                new SqlConnection(_connectionString);
+
+            await using var command = new SqlCommand(sql, connection);
+
+            AddAppointmentParameters(command, appointment);
+
+            await connection.OpenAsync();
+            await command.ExecuteNonQueryAsync();
+        }
+
+        public async Task UpdateAsync(Appointment appointment)
+        {
+            const string sql = """
+                UPDATE dbo.appointments
+                SET PatientName = @PatientName,
+                    DoctorName = @DoctorName,
+                    Specialization = @Specialization,
+                    AppointmentDate = @AppointmentDate,
+                    TimeSlot = @TimeSlot,
+                    ConsultationFee = @ConsultationFee,
+                    Status = @Status
+                WHERE Id = @Id;
+                """;
+
+            await using var connection =
+                new SqlConnection(_connectionString);
+
+            await using var command = new SqlCommand(sql, connection);
+
+            AddAppointmentParameters(command, appointment);
+
+            command.Parameters.Add("@Id", SqlDbType.Int).Value =
+                appointment.Id;
+
+            await connection.OpenAsync();
+            await command.ExecuteNonQueryAsync();
+        }
+
+        public async Task DeleteAsync(int id)
+        {
+            const string sql =
+                "DELETE FROM dbo.appointments WHERE Id = @Id;";
+
+            await using var connection =
+                new SqlConnection(_connectionString);
+
+            await using var command = new SqlCommand(sql, connection);
+
+            command.Parameters.Add("@Id", SqlDbType.Int).Value = id;
+
+            await connection.OpenAsync();
+            await command.ExecuteNonQueryAsync();
+        }
+
+        private static void AddAppointmentParameters(
+            SqlCommand command, Appointment appointment)
+        {
+            command.Parameters.Add("@PatientName", SqlDbType.VarChar, 100)
+                .Value = appointment.PatientName;
+
+            command.Parameters.Add("@DoctorName", SqlDbType.VarChar, 100)
+                .Value = appointment.DoctorName;
+
+            command.Parameters.Add("@Specialization", SqlDbType.VarChar, 100)
+                .Value = appointment.Specialization;
+
+            command.Parameters.Add("@AppointmentDate", SqlDbType.Date)
+                .Value = appointment.AppointmentDate.Date;
+
+            command.Parameters.Add("@TimeSlot", SqlDbType.VarChar, 50)
+                .Value = appointment.TimeSlot;
+
+            command.Parameters.Add("@ConsultationFee", SqlDbType.Int)
+                .Value = appointment.ConsultationFee;
+
+            command.Parameters.Add("@Status", SqlDbType.VarChar, 50)
+                .Value = appointment.Status;
+        }
+
+        private static Appointment MapAppointment(SqlDataReader reader)
+        {
+            return new Appointment
+            {
+                Id = reader.GetInt32(reader.GetOrdinal("Id")),
+                PatientName = reader.GetString(reader.GetOrdinal("PatientName")),
+                DoctorName = reader.GetString(reader.GetOrdinal("DoctorName")),
+                Specialization = reader.GetString(reader.GetOrdinal("Specialization")),
+                AppointmentDate = reader.GetDateTime(reader.GetOrdinal("AppointmentDate")),
+                TimeSlot = reader.GetString(reader.GetOrdinal("TimeSlot")),
+                ConsultationFee = reader.GetInt32(reader.GetOrdinal("ConsultationFee")),
+                Status = reader.GetString(reader.GetOrdinal("Status"))
+            };
+        }
+    }
+}
